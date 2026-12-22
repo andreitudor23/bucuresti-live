@@ -2,6 +2,8 @@
 
 Planul viu al orașului: transport public, trafic, avarii la căldură, aer, raportări din trafic și știri, pe o singură hartă.
 
+**[Deschide harta live](https://bucuresti-live.onrender.com)**. Serverul gratuit adoarme când nu are vizitatori, deci prima deschidere poate dura un minut.
+
 ## Pornire (Windows, PyCharm)
 
 1. Deschide folderul `bucuresti-live` în PyCharm.
@@ -46,7 +48,7 @@ Culorile hărții sunt în `web/js/palette.js`, iar cele ale panourilor la înce
 | Vehicule | TPBI, feed oficial GTFS Realtime | 20 s |
 | Sosiri în stații | TPBI, feed oficial Trip Updates | 30 s |
 | Metrou | calculat din orarul GTFS, fără poziții live | 10 min |
-| Avioane | adsb.lol, rază de 25 de mile marine | 30 s |
+| Avioane | adsb.lol, rază de 25 de mile marine | 60 s |
 | Vreme | Open-Meteo | 15 min |
 | Trafic, raportări | maps.mo-bi.ro | 5 min, 3 min |
 | Căldură și apă caldă | Termoenergetica, paginile publice | 10 min |

@@ -30,6 +30,13 @@ const LEGEND = [
   ["stire", "Știre, loc aproximativ", "news", (d) => d.placed],
 ];
 
+if (!document.createElement("canvas").getContext("webgl2")) {
+  $("#pulse").textContent = "Browserul acesta nu poate desena harta (lipsește WebGL 2). Încearcă Chrome, Edge, Firefox sau Safari la zi, cu accelerarea grafică pornită.";
+  $("#legend-box").hidden = true;
+  $(".zoom").hidden = true;
+  $("#finder").hidden = true;
+  throw new Error("WebGL 2 indisponibil");
+}
 const map = new maplibre.Map({
   container: "map", style, bounds: CITY, fitBoundsOptions: fit(), minZoom: 9.2, maxZoom: 17.5,
   maxBounds: [[25.5, 44.1], [26.75, 44.8]], attributionControl: false, dragRotate: false, pitchWithRotate: false,
@@ -117,8 +124,10 @@ function drawWeather() {
   $("#weather").textContent = w ? [`${String(w.temperature).replace("-", "\u2212")} °C`, w.sky, w.wind >= 30 && `vânt ${w.wind} km/h`].filter(Boolean).join(", ") : "";
 }
 
+// Pentru acestea ajunge „fără date” în legendă; lipsa lor nu merită un avertisment.
+const EXTRA = new Set(["planes", "weather"]);
 function drawAlerts() {
-  const lost = Object.values(state.sources).filter((s) => s.ok === false);
+  const lost = Object.entries(state.sources).filter(([name, s]) => s.ok === false && !EXTRA.has(name)).map(([, s]) => s);
   $("#alerts").replaceChildren(...lost.map((s) => el("p", {},
     `${s.label}: sursa nu răspunde. ${s.at ? `Pe hartă sunt datele de la ${clock(s.at)}.` : "Stratul e gol până revine."} Se reîncearcă automat.`)));
 }
@@ -334,11 +343,11 @@ async function readRoutes() {
   const { routes, rails, tubes } = await answer.json();
   state.routes = fleet.routes = routes;
   map.getSource("tubes")?.setData({ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: tubes } });
+  if (data.transport) fleet.update(data.transport.vehicles, routes);
   const stops = await fetch("/api/stops").then((a) => a.json()).catch(() => []);
   state.stops = new Map(stops.map(([id, name, lon, lat, kind]) => [id, { id, name, lon, lat, kind }]));
   map.getSource("stops")?.setData({ type: "FeatureCollection", features: stops.map(([id, name, lon, lat, kind]) => ({ type: "Feature", properties: { id, name, kind }, geometry: { type: "Point", coordinates: [lon, lat] } })) });
   map.getSource("rails")?.setData({ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: rails } });
-  if (data.transport) fleet.update(data.transport.vehicles, routes);
 }
 
 const refresh = () => { drawLegend(); drawPulse(); drawWeather(); drawAlerts(); };
@@ -349,8 +358,8 @@ async function readAll() {
   const now = await answer.json();
   state.sources = now.sources;
   sky.offset = now.now - Date.now() / 1000; // ceasul serverului, ca trenurile să nu depindă de cel al vizitatorului
-  await readRoutes();
-  await Promise.all(Object.keys(data).map(readLayer));
+  refresh(); // legenda arată imediat doar sursele acestui server
+  await Promise.all([readRoutes(), ...Object.keys(data).filter((name) => state.sources[name]).map(readLayer)]);
   const trails = await fetch("/api/trails").catch(() => null);
   if (trails?.ok) fleet.seed(await trails.json());
   refresh();
@@ -431,7 +440,8 @@ $("#credits").append(
   el("p", {}, "Proiect independent. Nu e un serviciu oficial."),
 );
 
-map.once("load", async () => {
+// Nu așteptăm tot fondul: datele live apar imediat ce harta poate primi straturi.
+map.once("style.load", async () => {
   await Promise.all([loadSigns(map), document.fonts.load("700 13px 'Sofia Sans Condensed'")]);
   await readAll();
   applyToggles();

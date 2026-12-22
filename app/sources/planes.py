@@ -13,7 +13,7 @@ class Planes(Source):
     label: str = "Avioane"
     credit: str = "adsb.lol"
     url: str = "https://api.adsb.lol/v2/point/44.5/26.1/25"  # rază de 25 de mile marine
-    interval: int = 30
+    interval: int = 60  # rețea de voluntari, cu limită de cereri: nu o grăbim
 
     def parse(self, raw: dict, now: float | None = None) -> dict:
         now = now or time.time()

@@ -2,7 +2,7 @@
 import { INK } from "./signs.js";
 import { metres } from "./util.js";
 
-const HOP = 30000; // intervalul dintre două citiri ale avioanelor
+const HOP = 60000; // intervalul dintre două citiri ale avioanelor
 
 export class Sky {
   constructor(fleet) {
