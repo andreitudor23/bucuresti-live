@@ -31,7 +31,19 @@ async def lifespan(_: FastAPI):
     await hub.stop()
 
 
-app = FastAPI(title="București live", lifespan=lifespan)
+app = FastAPI(title="București live", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+MAX_LISTENERS = 300  # peste atât, pagina citește datele la 30 s în loc să țină o legătură deschisă
+
+
+@app.middleware("http")
+async def headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    return response
+
+
 app.add_middleware(GZipMiddleware, minimum_size=2000)
 
 
@@ -87,6 +99,8 @@ def route(route_id: str):
 
 @app.get("/api/stream")
 async def stream(request: Request):
+    if len(hub.listeners) >= MAX_LISTENERS:
+        raise HTTPException(503, "Prea mulți vizitatori deodată")
     queue: asyncio.Queue = asyncio.Queue(maxsize=50)
     hub.listeners.add(queue)
 

@@ -145,3 +145,14 @@ def test_station_board_uses_the_schedule_for_metro(timetable, tmp_path):
     assert [r["route"] for r in hub.board("A")] == ["970"]
     assert hub.board("B") == []  # la capăt nu mai pleacă nimic
     assert hub.board("4000") == []
+
+
+def test_saved_timetable_is_used_even_when_old(timetable, tmp_path):
+    import json
+    import os
+    assert gtfs.cached(tmp_path) is None and gtfs.stale(tmp_path)
+    file = gtfs.cache_file(tmp_path)
+    file.write_text(json.dumps(timetable), "utf-8")
+    assert not gtfs.stale(tmp_path)
+    os.utime(file, (0, 0))
+    assert gtfs.stale(tmp_path) and gtfs.cached(tmp_path)["routes"]["970"]["n"] == "M3"

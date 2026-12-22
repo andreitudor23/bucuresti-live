@@ -28,9 +28,16 @@ tests/         parserele, pe răspunsuri reale din 22.12.2026
 
 O sursă nouă înseamnă un fișier în `app/sources/`, o intrare în lista din `hub.py` și un semn în `web/js/signs.js`.
 
-Teste: `.venv\Scripts\python -m pytest`
+Teste: `.venv\Scripts\python -m pip install -r requirements-dev.txt`, apoi `.venv\Scripts\python -m pytest`
 
 Culorile hărții sunt în `web/js/palette.js`, iar cele ale panourilor la începutul lui `web/style.css`.
+
+## Publicare
+
+`render.yaml` descrie serverul pentru [Render](https://render.com): New > Blueprint, apoi alegi repository-ul. Setări, ca variabile de mediu:
+
+- `HARTA_ISTORIC=0` oprește salvarea istoricului.
+- `HARTA_FARA=traffic,reports` oprește surse anume; dispar și din legendă.
 
 ## Surse
 

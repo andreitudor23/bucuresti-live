@@ -98,6 +98,7 @@ if (innerWidth <= 860) $("#legend-box").open = false;
 function drawLegend() {
   for (const [sign, , source, count] of LEGEND) {
     const row = signs.get(sign), s = state.sources[source];
+    row.button.hidden = !s; // sursă oprită pe acest server
     const down = s?.ok === false && !data[source];
     row.button.classList.toggle("down", down);
     row.count.textContent = data[source] ? num(count(data[source])) : down ? "fără date" : "–";
@@ -360,7 +361,10 @@ function listen() {
   const stream = new EventSource("/api/stream");
   let lost = false;
   stream.addEventListener("open", () => { if (lost) { lost = false; readAll(); } });
-  stream.addEventListener("error", () => { lost = true; $("#pulse").textContent = "Legătura cu serverul s-a întrerupt. Se reconectează."; });
+  stream.addEventListener("error", () => {
+    lost = true;
+    if (stream.readyState === EventSource.CLOSED) { clearInterval(pulse); clearInterval(board); setTimeout(() => { readAll(); listen(); }, 30000); return; } // server plin: mai încercăm
+    $("#pulse").textContent = "Legătura cu serverul s-a întrerupt. Se reconectează."; });
   stream.addEventListener("status", (e) => { const m = JSON.parse(e.data); state.sources[m.name] = m.state; refresh(); });
   stream.addEventListener("routes", async () => { await readRoutes(); refresh(); render(); });
   stream.addEventListener("layer", async (e) => {
@@ -372,8 +376,8 @@ function listen() {
     // Indicele nu se rescrie sub degetul cititorului: vehiculele schimbă doar vederile care le arată.
     if (m.name !== "transport" || ["cell", "line"].includes(state.view.kind)) { if (!["weather", "metro"].includes(m.name)) render(); }
   });
-  setInterval(() => { if (!lost) drawPulse(); if (state.view.kind === "stop" && state.view.stop) render(); drawLegend(); }, 10000);
-  setInterval(() => { if (state.view.kind === "stop") readStop(state.view); }, 60000);
+  const pulse = setInterval(() => { if (!lost) drawPulse(); if (state.view.kind === "stop" && state.view.stop) render(); drawLegend(); }, 10000);
+  const board = setInterval(() => { if (state.view.kind === "stop") readStop(state.view); }, 60000);
 }
 
 /* ---------- Interacțiune ---------- */

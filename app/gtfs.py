@@ -146,18 +146,40 @@ def unpack(archive: bytes) -> dict:
     return result
 
 
-async def load(http: httpx.AsyncClient, cache: Path) -> dict:
-    """Citește orarul din cache; îl descarcă din nou dacă are peste o zi."""
-    if cache.exists() and time.time() - cache.stat().st_mtime < MAX_AGE:
-        return json.loads(cache.read_text("utf-8"))
+FORMAT = 3  # crește când se schimbă forma fișierului, ca un cache vechi să nu fie citit greșit
+
+
+def cache_file(data: Path) -> Path:
+    return data / f"gtfs-{FORMAT}.json"
+
+
+def cached(data: Path) -> dict | None:
+    """Orarul salvat, oricât de vechi: harta pornește cu el și îl împrospătează apoi."""
     try:
-        response = await http.get(URL, timeout=120)
-        response.raise_for_status()
-        result = await asyncio.to_thread(unpack, response.content)
-    except Exception:
-        if cache.exists():  # un orar vechi e mai bun decât niciunul
-            return json.loads(cache.read_text("utf-8"))
-        raise
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(result, ensure_ascii=False), "utf-8")
+        return json.loads(cache_file(data).read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def stale(data: Path) -> bool:
+    file = cache_file(data)
+    return not file.exists() or time.time() - file.stat().st_mtime > MAX_AGE
+
+
+async def download(http: httpx.AsyncClient, data: Path) -> dict:
+    response = await http.get(URL, timeout=120)
+    response.raise_for_status()
+    result = await asyncio.to_thread(unpack, response.content)
+    data.mkdir(parents=True, exist_ok=True)
+    cache_file(data).write_text(json.dumps(result, ensure_ascii=False), "utf-8")
     return result
+
+
+async def _prepare() -> None:
+    async with httpx.AsyncClient(follow_redirects=True) as http:
+        result = await download(http, Path(__file__).resolve().parent.parent / "data")
+    print(f"Orar pregătit: {len(result['routes'])} linii, {len(result['stations'])} stații")
+
+
+if __name__ == "__main__":  # python -m app.gtfs, rulat la instalarea pe server
+    asyncio.run(_prepare())

@@ -1,0 +1,15 @@
+# Publicare pe Render: New > Blueprint, apoi alegi acest repository.
+services:
+  - type: web
+    name: bucuresti-live
+    runtime: python
+    plan: free
+    region: frankfurt
+    # Orarul se descarcă la instalare; dacă TPBI nu răspunde atunci, serverul reîncearcă singur.
+    buildCommand: pip install -r requirements.txt && (python -m app.gtfs || true)
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips '*' --timeout-graceful-shutdown 5
+    healthCheckPath: /api/state
+    autoDeployTrigger: commit
+    envVars:
+      - key: HARTA_ISTORIC # discul gratuit nu păstrează nimic, deci nu scriem istoric
+        value: "0"

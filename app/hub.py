@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import random
 import ssl
 import time
@@ -28,14 +29,17 @@ from .sources.weather import Weather
 
 log = logging.getLogger("uvicorn.error")
 TRAIL = 15  # poziții păstrate per vehicul: circa 5 minute la o citire de 20 s
-AGENT = "bucuresti-live/0.1 (proiect studentesc, rulat local)"
+AGENT = "bucuresti-live/1.0 (+https://github.com/andreitudor23/bucuresti-live)"
+KEEP_HISTORY = os.environ.get("HARTA_ISTORIC", "1") != "0"
+WITHOUT = {n.strip() for n in os.environ.get("HARTA_FARA", "").split(",")}  # ex. HARTA_FARA=traffic,reports
 
 
 class Hub:
     def __init__(self, data: Path):
         self.data = data
         self.sources = [s() for s in (
-            Transport, Metro, Arrivals, Planes, Traffic, Reports, Heating, Air, News, Weather)]
+            Transport, Metro, Arrivals, Planes, Traffic, Reports, Heating, Air, News, Weather)
+            if s.name not in WITHOUT]
         self.payloads: dict[str, str] = {}
         self.status = {s.name: {"label": s.label, "credit": s.credit, "every": s.interval,
                                 "ok": None, "at": None, "error": None} for s in self.sources}
@@ -64,23 +68,30 @@ class Hub:
         await self.http.aclose()
         self.history.close()
 
+    def _use(self, timetable: dict) -> None:
+        self.routes = timetable["routes"]
+        self.stations = {i: [name, lon, lat, kind] for i, name, lon, lat, kind in timetable["stations"]}
+        self.metro = timetable["metro"]
+        for source in self.sources:
+            if source.name == "news":
+                source.context["gazetteer"] = build_gazetteer(timetable["stops"])
+            elif source.name == "metro":
+                source.context.update(
+                    metro=self.metro, courses={}, where={i: (s[1], s[2]) for i, s in self.stations.items()})
+        self.timetable_ready.set()
+        self._announce("routes", {"count": len(self.routes)})
+
     async def _timetable(self) -> None:
+        if saved := gtfs.cached(self.data):
+            self._use(saved)
         while True:
             try:
-                timetable = await gtfs.load(self.http, self.data / "gtfs-3.json")
-                self.routes = timetable["routes"]
-                self.stations = {i: [name, lon, lat, kind] for i, name, lon, lat, kind in timetable["stations"]}
-                self.metro = timetable["metro"]
-                named = {s.name: s for s in self.sources}
-                named["news"].context["gazetteer"] = build_gazetteer(timetable["stops"])
-                named["metro"].context.update(
-                    metro=self.metro, courses={}, where={i: (s[1], s[2]) for i, s in self.stations.items()})
-                self.timetable_ready.set()
-                self._announce("routes", {"count": len(self.routes)})
+                if gtfs.stale(self.data):
+                    self._use(await gtfs.download(self.http, self.data))
                 await asyncio.sleep(6 * 3600)
             except Exception as error:
                 log.warning("orar GTFS: %s", error)
-                if not self.timetable_ready.is_set():
+                if not self.timetable_ready.is_set() and "metro" in self.status:
                     self.status["metro"].update(ok=False, error="orarul nu s-a putut descărca")
                     self._announce("status", {"name": "metro", "state": self.status["metro"]})
                 await asyncio.sleep(120)
@@ -99,7 +110,8 @@ class Hub:
                     self._trace(payload["vehicles"])
                 self.latest[source.name] = payload
                 self.payloads[source.name] = json.dumps(source.public(payload), ensure_ascii=False)
-                self.history.add(source.name, payload, source.keep_history)
+                if KEEP_HISTORY:
+                    self.history.add(source.name, payload, source.keep_history)
                 self._announce("layer", {"name": source.name, "state": state})
             except Exception as error:
                 failures += 1
