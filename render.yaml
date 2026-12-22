@@ -13,3 +13,5 @@ services:
     envVars:
       - key: HARTA_ISTORIC # discul gratuit nu păstrează nimic, deci nu scriem istoric
         value: "0"
+      - key: HARTA_FARA # oprite până răspunde TPBI dacă pot fi republicate; apoi șterge aceste două linii
+        value: traffic,reports
