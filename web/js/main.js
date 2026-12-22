@@ -435,7 +435,7 @@ $("#locate").onclick = () => {
 };
 const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
 $("#credits").append(
-  el("p", {}, "Date: ", link("https://tpbi.ro", "TPBI"), ", ", link("https://www.cmteb.ro", "Termoenergetica"), ", ", link("https://sensor.community", "sensor.community"), ", ", link("https://adsb.lol", "adsb.lol"), ", ", link("https://open-meteo.com", "Open-Meteo"), ", ", link("https://b365.ro", "B365"), ", ", link("https://buletin.de/bucuresti", "Buletin de București"), "."),
+  el("p", {}, "Date: ", link("https://tpbi.ro", "TPBI"), ", ", link("https://www.cmteb.ro", "Termoenergetica"), ", ", link("https://sensor.community", "sensor.community"), ", ", link("https://adsb.fi", "adsb.fi"), ", ", link("https://adsb.lol", "adsb.lol"), ", ", link("https://open-meteo.com", "Open-Meteo"), ", ", link("https://b365.ro", "B365"), ", ", link("https://buletin.de/bucuresti", "Buletin de București"), "."),
   el("p", {}, "Fond: ", link("https://openfreemap.org", "OpenFreeMap"), ", © ", link("https://openmaptiles.org", "OpenMapTiles"), ", date ", link("https://www.openstreetmap.org/copyright", "OpenStreetMap"), "."),
   el("p", {}, "Proiect independent. Nu e un serviciu oficial."),
 );

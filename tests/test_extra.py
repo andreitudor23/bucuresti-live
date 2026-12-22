@@ -156,3 +156,20 @@ def test_saved_timetable_is_used_even_when_old(timetable, tmp_path):
     assert not gtfs.stale(tmp_path)
     os.utime(file, (0, 0))
     assert gtfs.stale(tmp_path) and gtfs.cached(tmp_path)["routes"]["970"]["n"] == "M3"
+
+
+def test_planes_try_the_second_network_when_the_first_refuses():
+    import httpx
+
+    def answer(request):
+        if "adsb.fi" in request.url.host:
+            return httpx.Response(429)
+        return httpx.Response(200, json={"ac": []})
+
+    async def read(handler):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            return await Planes().read(http)
+
+    assert asyncio.run(read(answer))["count"] == 0
+    with pytest.raises(ConnectionError, match="adsb.fi: 429; api.adsb.lol: 429"):
+        asyncio.run(read(lambda request: httpx.Response(429)))

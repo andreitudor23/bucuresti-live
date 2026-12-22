@@ -48,7 +48,7 @@ Culorile hărții sunt în `web/js/palette.js`, iar cele ale panourilor la înce
 | Vehicule | TPBI, feed oficial GTFS Realtime | 20 s |
 | Sosiri în stații | TPBI, feed oficial Trip Updates | 30 s |
 | Metrou | calculat din orarul GTFS, fără poziții live | 10 min |
-| Avioane | adsb.lol, rază de 25 de mile marine | 60 s |
+| Avioane | adsb.fi, cu adsb.lol ca rezervă, rază de 25 de mile marine | 60 s |
 | Vreme | Open-Meteo | 15 min |
 | Trafic, raportări | maps.mo-bi.ro | 5 min, 3 min |
 | Căldură și apă caldă | Termoenergetica, paginile publice | 10 min |
