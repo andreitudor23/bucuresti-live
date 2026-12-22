@@ -46,7 +46,7 @@ class Arrivals(Source):
                     stops[u.stop_id].append((ts, route, last))
         if untimed and not timed:
             raise ValueError("feed-ul nu conține ore de sosire, doar întârzieri")
-        return {"count": len(stops), "stops": {i: sorted(set(v))[:12] for i, v in stops.items()}}
+        return {"count": len(stops), "timed": timed, "untimed": untimed, "stops": {i: sorted(set(v))[:12] for i, v in stops.items()}}
 
     def public(self, payload: dict) -> dict:
         return {"count": payload["count"]}  # mii de stații; pagina cere doar stația aleasă

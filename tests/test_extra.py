@@ -1,6 +1,5 @@
 """Metrou după orar, sosiri, avioane și vreme."""
 import asyncio
-import csv
 import io
 import time
 import zipfile
@@ -12,7 +11,7 @@ from google.transit import gtfs_realtime_pb2
 from app import gtfs
 from app.hub import Hub
 from app.sources.arrivals import Arrivals
-from app.sources.metro import CITY, Metro, along, course
+from app.sources.metro import CITY, Metro, along, course, fill_times
 from app.sources.planes import Planes
 from app.sources.weather import Weather
 
@@ -72,6 +71,27 @@ def test_loop_uses_the_first_pass():
 
 def test_stop_far_from_the_line_falls_back_to_straight_travel():
     assert len(course([[26, 44.4], [26.1, 44.4]], [[26, 44.4], [26, 44.6]], [["A", 0, 10], ["B", 60, 60]])) == 3
+
+
+def test_minor_stations_get_times_by_distance():
+    # Ca la Politehnica: orarul are ore doar la capete, iar stația din mijloc e la un sfert de drum.
+    calls = [["A", 0, 60], ["B", None, None], ["C", 460, 460]]
+    assert fill_times(calls, [0, 1000, 4000]) == [["A", 0, 60], ["B", 160, 160], ["C", 460, 460]]
+    assert fill_times(calls, None)[1] == ["B", 260, 260]
+    assert fill_times([["A", None, None], ["B", 5, 5]], None) == []
+
+
+def test_unpack_fills_blank_times():
+    files = dict(FILES)
+    files["stops.txt"] += "M,Mijloc,44.44,26.05,1,\n"
+    files["stop_times.txt"] = ("trip_id,arrival_time,departure_time,stop_id,stop_sequence\n"
+                               "T1,10:00:00,10:00:00,A1,1\nT1,,,M,2\nT1,10:20:00,10:20:00,B1,3\n")
+    memory = io.BytesIO()
+    with zipfile.ZipFile(memory, "w") as z:
+        for name, text in files.items():
+            z.writestr(name, text)
+    calls = gtfs.unpack(memory.getvalue())["metro"]["trips"][0]["calls"]
+    assert [c[0] for c in calls] == ["A", "M", "B"] and abs(calls[1][1] - 36600) <= 1
 
 
 def updates(*rows):

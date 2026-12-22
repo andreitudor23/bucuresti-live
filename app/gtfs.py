@@ -17,6 +17,7 @@ from pathlib import Path
 import httpx
 
 from .geo import simplify
+from .sources.metro import along, fill_times
 
 URL = "https://gtfs.tpbi.ro/regional/BUCHAREST-REGION.zip"
 MODES = {"0": "tramvai", "1": "metrou", "3": "autobuz", "11": "troleibuz"}
@@ -78,7 +79,8 @@ def seconds(clock: str) -> int:
     return int(h) * 3600 + int(m) * 60 + int(s)
 
 
-def metro(trips, shapes, calendar, stop_times, metro_routes: set[str], platform: dict[str, str]) -> dict:
+def metro(trips, shapes, calendar, stop_times, metro_routes: set[str], platform: dict[str, str],
+          where: dict[str, tuple[float, float]]) -> dict:
     """Doar ce trebuie pentru trenuri; `stop_times` se parcurge o dată, fără să fie ținut în memorie."""
     runs = {t["trip_id"]: t for t in trips if t["route_id"] in metro_routes}
     calls = defaultdict(list)
@@ -86,23 +88,41 @@ def metro(trips, shapes, calendar, stop_times, metro_routes: set[str], platform:
     trip, arrive, leave, stop, order = (header.index(c) for c in (
         "trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence"))
     for row in stop_times:
-        if row and row[trip] in runs and row[arrive]:
+        if row and row[trip] in runs and platform.get(row[stop], row[stop]) in where:
+            arrives, leaves = row[arrive] or row[leave], row[leave] or row[arrive]
             calls[row[trip]].append((int(row[order]), platform.get(row[stop], row[stop]),
-                                     seconds(row[arrive]), seconds(row[leave] or row[arrive])))
+                                     seconds(arrives) if arrives else None, seconds(leaves) if leaves else None))
     wanted = {t["shape_id"] for t in runs.values()}
     lines = defaultdict(list)
     for p in shapes:
         if p["shape_id"] in wanted:
             lines[p["shape_id"]].append(
                 (int(p["shape_pt_sequence"]), float(p["shape_pt_lon"]), float(p["shape_pt_lat"])))
+    shapes_of = {i: [[lon, lat] for _, lon, lat in sorted(points)] for i, points in lines.items()}
+    marks: dict[tuple, list[float] | None] = {}  # cursele aceleiași linii opresc în aceleași stații
+
+    def timed(trip_id: str, shape: str) -> list[list]:
+        stops = [list(c[1:]) for c in sorted(calls[trip_id], key=lambda c: c[0])]
+        pattern = (shape, *(c[0] for c in stops))
+        if pattern not in marks:
+            try:
+                marks[pattern] = along(shapes_of.get(shape, []), [where[c[0]] for c in stops])
+            except (ValueError, IndexError):
+                marks[pattern] = None
+        return fill_times(stops, marks[pattern])
+
+    trips_out = []
+    for i, t in runs.items():
+        stops = timed(i, t["shape_id"])
+        if len(stops) > 1:
+            trips_out.append({"id": i, "route": t["route_id"], "service": t["service_id"],
+                              "to": t["trip_headsign"], "shape": t["shape_id"], "calls": stops})
     days = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
     return {
         "calendar": {c["service_id"]: {"days": [c[d] == "1" for d in days],
                                        "from": c["start_date"], "to": c["end_date"]} for c in calendar},
-        "shapes": {i: [[lon, lat] for _, lon, lat in sorted(points)] for i, points in lines.items()},
-        "trips": [{"id": i, "route": t["route_id"], "service": t["service_id"], "to": t["trip_headsign"],
-                   "shape": t["shape_id"], "calls": [list(c[1:]) for c in sorted(calls[i])]}
-                  for i, t in runs.items() if len(calls[i]) > 1],
+        "shapes": shapes_of,
+        "trips": trips_out,
     }
 
 
@@ -121,7 +141,8 @@ def unpack(archive: bytes) -> dict:
             result["metro"] = metro(
                 rows("trips.txt"), rows("shapes.txt"), rows("calendar.txt"),
                 csv.reader(io.TextIOWrapper(raw, "utf-8-sig", newline="")),
-                {i for i, r in result["routes"].items() if r["mode"] == "metrou"}, platform)
+                {i for i, r in result["routes"].items() if r["mode"] == "metrou"}, platform,
+                {i: (lon, lat) for i, _, lon, lat, _ in result["stations"]})
     return result
 
 

@@ -67,7 +67,7 @@ class Hub:
     async def _timetable(self) -> None:
         while True:
             try:
-                timetable = await gtfs.load(self.http, self.data / "gtfs-2.json")
+                timetable = await gtfs.load(self.http, self.data / "gtfs-3.json")
                 self.routes = timetable["routes"]
                 self.stations = {i: [name, lon, lat, kind] for i, name, lon, lat, kind in timetable["stations"]}
                 self.metro = timetable["metro"]
@@ -106,6 +106,7 @@ class Hub:
                 state.update(ok=False, error=f"{type(error).__name__}: {error}"[:200])
                 log.warning("%s: %s", source.name, state["error"])
                 self._announce("status", {"name": source.name, "state": state})
+            self._report()
             # O sursă căzută e întrebată tot mai rar, cel mult o dată la 15 minute.
             pause = min(source.interval * 2 ** min(failures, 5), max(900, source.interval))
             await asyncio.sleep(pause + random.uniform(0, 2))
@@ -132,6 +133,22 @@ class Hub:
         calls = self.latest.get("arrivals", {}).get("stops", {}).get(stop, [])
         return [{"route": route, "to": self.stations.get(last, [""])[0], "ts": ts}
                 for ts, route, last in calls if ts >= time.time() - 30]
+
+    def _report(self) -> None:
+        """data/stare.json: starea surselor, citibilă și fără browser, când ceva pare greșit."""
+        arrivals = self.latest.get("arrivals", {})
+        boards = arrivals.get("stops", {})
+        report = {
+            "la": int(time.time()), "surse": self.status,
+            "numar": {name: payload.get("count") for name, payload in self.latest.items()},
+            "sosiri": {"statii": len(boards), "recunoscute": sum(i in self.stations for i in boards),
+                       "cu_ora": arrivals.get("timed"), "fara_ora": arrivals.get("untimed"),
+                       "exemple": dict(list(boards.items())[:3])},
+        }
+        try:
+            (self.data / "stare.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), "utf-8")
+        except OSError as error:
+            log.warning("stare.json: %s", error)
 
     def _announce(self, event: str, body: dict) -> None:
         message = f"event: {event}\ndata: {json.dumps(body, ensure_ascii=False)}\n\n"

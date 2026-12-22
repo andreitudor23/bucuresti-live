@@ -49,6 +49,21 @@ def along(shape: list, stops: list) -> list[float]:
     return out
 
 
+def fill_times(calls: list, marks: list[float] | None) -> list[list]:
+    """Orele lipsă. GTFS cere ore doar la stațiile principale; restul se împart după distanță."""
+    marks = marks or list(range(len(calls)))
+    known = [i for i, c in enumerate(calls) if c[1] is not None]
+    if len(known) < 2:
+        return []
+    out = [list(c) for c in calls[known[0]:known[-1] + 1]]
+    for a, b in zip(known, known[1:]):
+        leave, arrive, span = calls[a][2], calls[b][1], marks[b] - marks[a]
+        for i in range(a + 1, b):
+            share = (marks[i] - marks[a]) / span if span else (i - a) / (b - a)
+            out[i - known[0]][1:] = [round(leave + share * (arrive - leave))] * 2
+    return out
+
+
 def course(shape: list, stops: list, calls: list) -> list[list[float]]:
     """Mersul unui tren: [secunda, lon, lat], cu toate curbele tunelului dintre stații."""
     try:
