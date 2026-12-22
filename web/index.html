@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>București, planul viu al orașului</title>
+<meta name="description" content="Transportul public, traficul, avariile, aerul și știrile Bucureștiului, pe un singur plan de oraș.">
+<meta name="theme-color" content="#f4f7f8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f7d863'/%3E%3Cpath d='M0 20 32 9M12 0l7 32' stroke='%23fff' stroke-width='5'/%3E%3Ccircle cx='16' cy='14.5' r='6' fill='%23be1622'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/sofia-sans-condensed-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="sheet">
+  <section class="plate" aria-label="Planul orașului">
+    <div class="ruler ruler-top" aria-hidden="true"></div>
+    <div class="ruler ruler-side" aria-hidden="true"></div>
+    <div class="frame">
+      <div id="map"></div>
+      <canvas id="fleet" aria-hidden="true"></canvas>
+      <div class="zoom">
+        <button type="button" id="zoom-in" aria-label="Mărește"><svg viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"/></svg></button>
+        <button type="button" id="zoom-out" aria-label="Micșorează"><svg viewBox="0 0 16 16"><path d="M2 8h12"/></svg></button>
+        <button type="button" id="zoom-all" aria-label="Arată tot orașul"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
+      </div>
+    </div>
+    <div class="cartouche">
+      <h1>București</h1>
+      <p id="pulse" aria-live="off">Se citesc sursele</p>
+      <details id="legend-box" open>
+        <summary>Semne convenționale</summary>
+        <div id="legend"></div>
+      </details>
+    </div>
+  </section>
+
+  <aside class="index" aria-label="Indicele planului">
+    <form id="finder" role="search">
+      <label for="line">Caută o linie</label>
+      <div class="field">
+        <input id="line" name="line" type="text" inputmode="text" autocomplete="off" placeholder="de exemplu 41" maxlength="6">
+        <button type="submit">Arată</button>
+      </div>
+      <button type="button" id="locate" class="link">Ce se întâmplă lângă mine</button>
+      <p id="finder-note" role="status"></p>
+    </form>
+    <div id="alerts"></div>
+    <div id="content" tabindex="-1"></div>
+    <footer id="credits"></footer>
+  </aside>
+</main>
+<noscript>Planul are nevoie de JavaScript ca să citească datele orașului.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
