@@ -4,10 +4,11 @@ import { INK, SIGNS, loadSigns } from "./signs.js";
 import { CITY, cellAt, cellBounds, maskAround, mountRulers } from "./grid.js";
 import { style } from "./basemap.js";
 import { Fleet } from "./fleet.js";
+import { Sky } from "./sky.js";
 
 const EMPTY = { type: "FeatureCollection", features: [] };
-const data = { transport: null, traffic: null, reports: null, heating: null, air: null, news: null };
-const state = { sources: {}, routes: {}, view: { kind: "city" }, off: new Set(["groapa", "lucrari"]) };
+const data = { transport: null, metro: null, planes: null, weather: null, traffic: null, reports: null, heating: null, air: null, news: null };
+const state = { sources: {}, routes: {}, stops: new Map(), view: { kind: "city" }, off: new Set(["groapa", "lucrari"]) };
 try { state.off = new Set(JSON.parse(localStorage.getItem("semne-ascunse")) ?? ["groapa", "lucrari"]); } catch { /* fără memorie locală */ }
 
 /* Legenda: [semn, text, sursă, numărătoare] */
@@ -15,6 +16,8 @@ const LEGEND = [
   ["tramvai", "Tramvai", "transport", () => fleet.counts().tramvai],
   ["troleibuz", "Troleibuz", "transport", () => fleet.counts().troleibuz],
   ["autobuz", "Autobuz", "transport", () => fleet.counts().autobuz],
+  ["metrou", "Metrou, după orar", "metro", () => sky.running().length],
+  ["avion", "Avion", "planes", (d) => d.count],
   ["slow", "Stradă aglomerată", "traffic", (d) => d.count],
   ["closed", "Stradă închisă", "traffic", (d) => d.closed],
   ["oprit", "Căldură sau apă oprită", "heating", (d) => d.off],
@@ -34,6 +37,7 @@ const map = new maplibre.Map({
 map.touchZoomRotate.disableRotation();
 map.keyboard.disableRotation();
 const fleet = new Fleet(map, $("#fleet"));
+const sky = new Sky(fleet);
 const markRuler = mountRulers(map, $(".ruler-top"), $(".ruler-side"), (axis, i) => {
   const now = state.view.kind === "cell" ? state.view.ref : cellAt(...map.getCenter().toArray()) ?? "D4";
   show({ kind: "cell", ref: axis === "col" ? String.fromCharCode(65 + i) + now.slice(1) : now[0] + (i + 1) });
@@ -59,11 +63,12 @@ function drawMarks() {
 }
 
 function applyToggles() {
-  for (const mode of ["tramvai", "troleibuz", "autobuz"]) fleet.hidden[state.off.has(mode) ? "add" : "delete"](mode);
+  for (const mode of ["tramvai", "troleibuz", "autobuz", "metrou", "avion"]) fleet.hidden[state.off.has(mode) ? "add" : "delete"](mode);
   fleet.dirty = true;
   const shown = (ids, on) => ids.forEach((id) => map.getLayer(id) && map.setLayoutProperty(id, "visibility", on ? "visible" : "none"));
   shown(["slow"], !state.off.has("slow"));
   shown(["closed", "closed-back"], !state.off.has("closed"));
+  shown(["tubes", "metro-stops", "metro-name"], !state.off.has("metrou"));
   drawMarks();
 }
 
@@ -104,6 +109,11 @@ function drawPulse() {
   $("#pulse").textContent = data.transport && s?.at
     ? `${plural(data.transport.count, "vehicul", "vehicule")} pe traseu, citite ${ago(s.at)}`
     : s?.ok === false ? "Pozițiile vehiculelor nu sunt disponibile" : "Se citesc sursele";
+}
+
+function drawWeather() {
+  const w = data.weather;
+  $("#weather").textContent = w ? [`${String(w.temperature).replace("-", "\u2212")} °C`, w.sky, w.wind >= 30 && `vânt ${w.wind} km/h`].filter(Boolean).join(", ") : "";
 }
 
 function drawAlerts() {
@@ -175,22 +185,58 @@ function cellView(view) {
 
 function lineView(view) {
   const line = state.routes[view.routeId], v = view.vehicle && fleet.items.get(view.vehicle);
-  const count = [...fleet.items.values()].filter((x) => x.routeId === view.routeId).length;
+  const metro = line.mode === "metrou";
+  const count = metro ? sky.running(view.routeId).length : [...fleet.items.values()].filter((x) => x.routeId === view.routeId).length;
   return [
     el("h2", {}, el("span", { className: `plate-no ${line.mode}` }, line.n), line.mode[0].toUpperCase() + line.mode.slice(1)),
     el("p", { className: "lead" }, line.name),
     facts([
-      ["Pe traseu", plural(count, "vehicul", "vehicule")],
+      ["Pe traseu", metro ? plural(count, "tren", "trenuri") : plural(count, "vehicul", "vehicule")],
+      ["Trenul ales merge spre", view.train?.to],
       ["Direcția", v ? view.full?.ways?.[v.direction]?.to : null],
       ["Careul", v ? cellAt(...v.to) : null],
       ["Poziție raportată", v ? ago(v.ts) : null],
     ]),
     view.vehicle && !v ? el("p", { className: "lead" }, "Vehiculul nu mai transmite poziția.") : null,
+    metro ? el("p", { className: "lead" }, "Pozițiile sunt calculate din orar. Metroul nu publică date live.") : null,
     back(),
   ];
 }
 
+const wait = (ts) => { const m = Math.floor((ts - (Date.now() / 1000 + sky.offset)) / 60); return m < 1 ? "acum" : `${m} min`; };
+
+function stopView(view) {
+  const { stop } = view, metro = stop?.kind === "metrou";
+  if (!stop) return [el("p", { className: "lead", style: "margin-top:26px" }, view.lost ? "Stația nu a putut fi citită. Se reîncearcă." : "Se citesc sosirile."), back()];
+  const empty = stop.ok === false ? "Sursa sosirilor nu răspunde acum." : metro ? "Niciun tren în ora următoare, după orar." : "TPBI nu are estimări pentru stația aceasta acum.";
+  return [
+    el("h2", {}, stop.name),
+    el("p", { className: "lead" }, metro ? "Stație de metrou. Plecări după orar." : "Sosiri estimate de TPBI."),
+    el("div", { className: "board" }, ...stop.board.filter((r) => state.routes[r.route]).map((r) => {
+      const line = state.routes[r.route];
+      return el("button", { type: "button", className: "call", onclick: () => show({ kind: "line", routeId: r.route }) },
+        el("span", { className: `plate-no ${line.mode}` }, line.n), el("span", {}, r.to || line.name), el("b", {}, wait(r.ts)), el("small", {}, clock(r.ts)));
+    })),
+    stop.board.length ? null : el("p", {}, empty),
+    back(),
+  ];
+}
+
+async function readStop(view) {
+  const answer = await fetch(`/api/stop/${encodeURIComponent(view.id)}`).catch(() => null);
+  if (state.view !== view) return;
+  view.lost = !answer?.ok;
+  if (answer?.ok) view.stop = await answer.json();
+  if (state.view === view) render();
+}
+
 function itemView(view) {
+  if (view.kind === "plane") {
+    const p = sky.planes.get(view.id);
+    return p && [el("h2", {}, p.flight || "Avion fără indicativ"),
+      el("p", { className: "lead" }, p.climb > 300 ? "Urcă." : p.climb < -300 ? "Coboară." : "Zboară la altitudine constantă."),
+      facts([["Tip", p.type], ["Altitudine", `${num(p.metres)} m`], ["Viteză", `${num(p.kph)} km/h`], ["Semnal", ago(p.ts)]]), back()];
+  }
   if (view.kind === "heating") {
     const i = data.heating?.items.find((x) => x.id === view.id);
     return i && [el("h2", {}, `Punctul termic ${i.name}`),
@@ -227,7 +273,7 @@ function itemView(view) {
 
 function render() {
   const { view } = state;
-  const parts = view.kind === "city" ? cityView(view) : view.kind === "cell" ? cellView(view) : view.kind === "line" ? lineView(view) : itemView(view);
+  const parts = view.kind === "city" ? cityView(view) : view.kind === "cell" ? cellView(view) : view.kind === "line" ? lineView(view) : view.kind === "stop" ? stopView(view) : itemView(view);
   $("#content").replaceChildren(...(parts || [el("p", { className: "lead", style: "margin-top:26px" }, "Între timp, semnul a dispărut din sursă."), back()]).filter(Boolean));
 }
 
@@ -250,6 +296,11 @@ async function show(view) {
   if (view.kind === "city") map.fitBounds(CITY, { ...fit(), duration: 700 });
   render();
   $(".index").scrollTop = 0;
+  if (view.kind === "stop") {
+    const place = state.stops.get(view.id);
+    if (place) focusOn(place, 15.4);
+    return readStop(view);
+  }
   if (view.kind !== "line") return;
   const answer = await fetch(`/api/route/${encodeURIComponent(view.routeId)}`).catch(() => null);
   if (!answer?.ok || state.view !== view) return;
@@ -270,6 +321,8 @@ async function readLayer(name) {
   if (!answer?.ok) return;
   data[name] = await answer.json();
   if (name === "transport") fleet.update(data.transport.vehicles, state.routes);
+  else if (name === "metro") sky.setTrains(data.metro.trains);
+  else if (name === "planes") sky.setPlanes(data.planes.items);
   else if (name === "traffic") map.getSource("traffic")?.setData(data.traffic.features);
   else drawMarks();
 }
@@ -277,18 +330,24 @@ async function readLayer(name) {
 async function readRoutes() {
   const answer = await fetch("/api/routes").catch(() => null);
   if (!answer?.ok) return;
-  const { routes, rails } = await answer.json();
-  state.routes = routes;
+  const { routes, rails, tubes } = await answer.json();
+  state.routes = fleet.routes = routes;
+  map.getSource("tubes")?.setData({ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: tubes } });
+  const stops = await fetch("/api/stops").then((a) => a.json()).catch(() => []);
+  state.stops = new Map(stops.map(([id, name, lon, lat, kind]) => [id, { id, name, lon, lat, kind }]));
+  map.getSource("stops")?.setData({ type: "FeatureCollection", features: stops.map(([id, name, lon, lat, kind]) => ({ type: "Feature", properties: { id, name, kind }, geometry: { type: "Point", coordinates: [lon, lat] } })) });
   map.getSource("rails")?.setData({ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: rails } });
   if (data.transport) fleet.update(data.transport.vehicles, routes);
 }
 
-const refresh = () => { drawLegend(); drawPulse(); drawAlerts(); };
+const refresh = () => { drawLegend(); drawPulse(); drawWeather(); drawAlerts(); };
 
 async function readAll() {
   const answer = await fetch("/api/state").catch(() => null);
   if (!answer?.ok) return;
-  state.sources = (await answer.json()).sources;
+  const now = await answer.json();
+  state.sources = now.sources;
+  sky.offset = now.now - Date.now() / 1000; // ceasul serverului, ca trenurile să nu depindă de cel al vizitatorului
   await readRoutes();
   await Promise.all(Object.keys(data).map(readLayer));
   const trails = await fetch("/api/trails").catch(() => null);
@@ -307,20 +366,26 @@ function listen() {
   stream.addEventListener("layer", async (e) => {
     const m = JSON.parse(e.data);
     state.sources[m.name] = m.state;
+    if (m.name === "arrivals") { refresh(); if (state.view.kind === "stop") readStop(state.view); return; }
     await readLayer(m.name);
     refresh();
     // Indicele nu se rescrie sub degetul cititorului: vehiculele schimbă doar vederile care le arată.
-    if (m.name !== "transport" || ["cell", "line"].includes(state.view.kind)) render();
+    if (m.name !== "transport" || ["cell", "line"].includes(state.view.kind)) { if (!["weather", "metro"].includes(m.name)) render(); }
   });
-  setInterval(() => { if (!lost) drawPulse(); }, 5000);
+  setInterval(() => { if (!lost) drawPulse(); if (state.view.kind === "stop" && state.view.stop) render(); drawLegend(); }, 10000);
+  setInterval(() => { if (state.view.kind === "stop") readStop(state.view); }, 60000);
 }
 
 /* ---------- Interacțiune ---------- */
 map.on("click", (e) => {
   const v = fleet.hit(e.point, matchMedia("(pointer: coarse)").matches ? 20 : 11);
   if (v && state.routes[v.routeId]) return show({ kind: "line", routeId: v.routeId, vehicle: v.id });
+  const far = sky.hit(e.point, matchMedia("(pointer: coarse)").matches ? 20 : 11);
+  if (far?.plane) return show({ kind: "plane", id: far.plane.id });
+  if (far?.train && state.routes[far.train.route]) return show({ kind: "line", routeId: far.train.route, train: far.train });
   const box = [[e.point.x - 5, e.point.y - 5], [e.point.x + 5, e.point.y + 5]];
-  const [f] = map.queryRenderedFeatures(box, { layers: ["news", "signs", "air", "slow", "closed"] });
+  const [f] = map.queryRenderedFeatures(box, { layers: ["news", "signs", "stops", "metro-stops", "air", "slow", "closed"] });
+  if (f?.source === "stops") return show({ kind: "stop", id: f.properties.id });
   if (f) {
     const { sign, id } = f.properties;
     const kind = f.source === "traffic" ? "traffic" : sign === "stire" ? "news" : sign === "aer" ? "air" : ["oprit", "deficienta"].includes(sign) ? "heating" : "report";
@@ -330,7 +395,7 @@ map.on("click", (e) => {
   if (ref) show(state.view.ref === ref ? { kind: "city" } : { kind: "cell", ref });
 });
 map.on("mousemove", (e) => {
-  const over = fleet.hit(e.point) || map.queryRenderedFeatures(e.point, { layers: ["news", "signs", "air", "slow", "closed"].filter((l) => map.getLayer(l)) }).length;
+  const over = fleet.hit(e.point) || sky.hit(e.point, 11) || map.queryRenderedFeatures(e.point, { layers: ["news", "signs", "stops", "metro-stops", "air", "slow", "closed"].filter((l) => map.getLayer(l)) }).length;
   map.getCanvas().style.cursor = over ? "pointer" : "";
 });
 $("#zoom-in").onclick = () => map.zoomIn();
@@ -357,7 +422,7 @@ $("#locate").onclick = () => {
 };
 const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
 $("#credits").append(
-  el("p", {}, "Date: ", link("https://tpbi.ro", "TPBI"), ", ", link("https://www.cmteb.ro", "Termoenergetica"), ", ", link("https://sensor.community", "sensor.community"), ", ", link("https://b365.ro", "B365"), ", ", link("https://buletin.de/bucuresti", "Buletin de București"), "."),
+  el("p", {}, "Date: ", link("https://tpbi.ro", "TPBI"), ", ", link("https://www.cmteb.ro", "Termoenergetica"), ", ", link("https://sensor.community", "sensor.community"), ", ", link("https://adsb.lol", "adsb.lol"), ", ", link("https://open-meteo.com", "Open-Meteo"), ", ", link("https://b365.ro", "B365"), ", ", link("https://buletin.de/bucuresti", "Buletin de București"), "."),
   el("p", {}, "Fond: ", link("https://openfreemap.org", "OpenFreeMap"), ", © ", link("https://openmaptiles.org", "OpenMapTiles"), ", date ", link("https://www.openstreetmap.org/copyright", "OpenStreetMap"), "."),
   el("p", {}, "Proiect independent. Nu e un serviciu oficial."),
 );
@@ -370,4 +435,4 @@ map.once("load", async () => {
   listen();
   document.documentElement.dataset.ready = "da";
 });
-if (new URLSearchParams(location.search).has("dev")) window.harta = { map, fleet, show, data };
+if (new URLSearchParams(location.search).has("dev")) window.harta = { map, fleet, sky, show, data, state };

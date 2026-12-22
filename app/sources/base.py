@@ -19,6 +19,7 @@ class Source:
     url: str = ""
     interval: int = 60          # secunde între două citiri
     keep_history: int = 0       # secunde între două instantanee în istoric; 0 = fără
+    needs_timetable: bool = False  # așteaptă orarul GTFS înainte de prima citire
     context: dict[str, Any] = field(default_factory=dict)
 
     async def fetch(self, http: httpx.AsyncClient) -> Any:
@@ -28,6 +29,10 @@ class Source:
 
     def parse(self, raw: Any) -> dict:
         raise NotImplementedError
+
+    def public(self, payload: dict) -> dict:
+        """Partea trimisă tuturor browserelor."""
+        return payload
 
     async def read(self, http: httpx.AsyncClient) -> dict:
         return self.parse(await self.fetch(http))

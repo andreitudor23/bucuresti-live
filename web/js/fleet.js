@@ -16,10 +16,12 @@ export class Fleet {
   constructor(map, canvas) {
     this.map = map; this.canvas = canvas; this.g = canvas.getContext("2d");
     this.items = new Map(); this.hidden = new Set(); this.route = null; this.selected = null; this.last = 0;
+    this.extra = null; this.routes = {}; // extra: metroul și avioanele, desenate pe același canvas
     this.dirty = true;
     for (const event of ["move", "resize"]) map.on(event, () => { this.dirty = true; });
     const loop = (t) => {
-      if (!document.hidden && (this.dirty || (t - this.last > 40 && t < this.until))) { this.last = t; this.draw(t); }
+      const alive = t < this.until || this.extra;
+      if (!document.hidden && (this.dirty || (alive && t - this.last > 40))) { this.last = t; this.draw(t); }
       requestAnimationFrame(loop);
     };
     this.until = 0;
@@ -36,6 +38,7 @@ export class Fleet {
   }
 
   update(vehicles, routes) {
+    this.routes = routes;
     const now = performance.now(), seen = new Set();
     for (const [id, routeId, direction, lon, lat, ts] of vehicles) {
       seen.add(id);
@@ -87,6 +90,8 @@ export class Fleet {
     const ax = pa.x - fa[0] * kx, ay = pa.y - fa[1] * ky;
     g.lineCap = "butt";
     const shown = zoom >= 13.4 ? 4 : TRAIL; // de aproape se vede mersul însuși, dâra rămâne scurtă
+    const project = (at) => { const f = flat(at); return { x: ax + f[0] * kx, y: ay + f[1] * ky }; };
+    this.extra?.drawBelow(g, project, zoom, this.routes);
     for (const v of this.items.values()) {
       if (!this.visible(v)) continue;
       const f = flat(this.position(v, now)), p = { x: ax + f[0] * kx, y: ay + f[1] * ky };
@@ -121,6 +126,7 @@ export class Fleet {
       g.fillStyle = colour; g.fillRect(p.x - half, p.y - 8, half * 2, 16);
       g.fillStyle = INK.plate; g.fillText(v.number, p.x, p.y + 1);
     }
+    this.extra?.drawAbove(g, project, zoom, now);
   }
 
   hit(point, reach = 11) {

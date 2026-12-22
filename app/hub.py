@@ -16,11 +16,15 @@ import truststore
 from . import gtfs
 from .history import History
 from .sources.air import Air
+from .sources.arrivals import Arrivals
 from .sources.heating import Heating
+from .sources.metro import Metro, departures
 from .sources.news import News, build_gazetteer
+from .sources.planes import Planes
 from .sources.reports import Reports
 from .sources.traffic import Traffic
 from .sources.transport import Transport
+from .sources.weather import Weather
 
 log = logging.getLogger("uvicorn.error")
 TRAIL = 15  # poziții păstrate per vehicul: circa 5 minute la o citire de 20 s
@@ -30,11 +34,16 @@ AGENT = "bucuresti-live/0.1 (proiect studentesc, rulat local)"
 class Hub:
     def __init__(self, data: Path):
         self.data = data
-        self.sources = [s() for s in (Transport, Traffic, Reports, Heating, Air, News)]
+        self.sources = [s() for s in (
+            Transport, Metro, Arrivals, Planes, Traffic, Reports, Heating, Air, News, Weather)]
         self.payloads: dict[str, str] = {}
         self.status = {s.name: {"label": s.label, "credit": s.credit, "every": s.interval,
                                 "ok": None, "at": None, "error": None} for s in self.sources}
+        self.latest: dict[str, dict] = {}
         self.routes: dict = {}
+        self.stations: dict[str, list] = {}
+        self.metro: dict = {}
+        self.timetable_ready = asyncio.Event()
         self.trails: dict[str, deque] = {}
         self.listeners: set[asyncio.Queue] = set()
         self.tasks: list[asyncio.Task] = []
@@ -58,18 +67,28 @@ class Hub:
     async def _timetable(self) -> None:
         while True:
             try:
-                timetable = await gtfs.load(self.http, self.data / "gtfs.json")
+                timetable = await gtfs.load(self.http, self.data / "gtfs-2.json")
                 self.routes = timetable["routes"]
-                next(s for s in self.sources if s.name == "news").context["gazetteer"] = \
-                    build_gazetteer(timetable["stops"])
+                self.stations = {i: [name, lon, lat, kind] for i, name, lon, lat, kind in timetable["stations"]}
+                self.metro = timetable["metro"]
+                named = {s.name: s for s in self.sources}
+                named["news"].context["gazetteer"] = build_gazetteer(timetable["stops"])
+                named["metro"].context.update(
+                    metro=self.metro, courses={}, where={i: (s[1], s[2]) for i, s in self.stations.items()})
+                self.timetable_ready.set()
                 self._announce("routes", {"count": len(self.routes)})
                 await asyncio.sleep(6 * 3600)
             except Exception as error:
                 log.warning("orar GTFS: %s", error)
+                if not self.timetable_ready.is_set():
+                    self.status["metro"].update(ok=False, error="orarul nu s-a putut descărca")
+                    self._announce("status", {"name": "metro", "state": self.status["metro"]})
                 await asyncio.sleep(120)
 
     async def _collect(self, source) -> None:
         failures = 0
+        if source.needs_timetable:
+            await self.timetable_ready.wait()
         while True:
             state = self.status[source.name]
             try:
@@ -78,7 +97,8 @@ class Hub:
                 state.update(ok=True, at=int(time.time()), error=None)
                 if source.name == "transport":
                     self._trace(payload["vehicles"])
-                self.payloads[source.name] = json.dumps(payload, ensure_ascii=False)
+                self.latest[source.name] = payload
+                self.payloads[source.name] = json.dumps(source.public(payload), ensure_ascii=False)
                 self.history.add(source.name, payload, source.keep_history)
                 self._announce("layer", {"name": source.name, "state": state})
             except Exception as error:
@@ -99,6 +119,19 @@ class Hub:
                 trail.append((lon, lat))
             trails[id_] = trail
         self.trails = trails
+
+    def board(self, stop: str) -> list[dict]:
+        """Tabela unei stații: estimări live pentru suprafață, orar pentru metrou."""
+        if self.stations[stop][3] == "metrou":
+            now, rows = time.time(), []
+            for trip, midnight in departures(self.metro, now, after=3600):
+                for station, _, leave in trip["calls"][:-1]:
+                    if station == stop and now - 15 <= midnight + leave <= now + 3600:
+                        rows.append({"route": trip["route"], "to": trip["to"], "ts": int(midnight + leave)})
+            return sorted(rows, key=lambda r: r["ts"])[:12]
+        calls = self.latest.get("arrivals", {}).get("stops", {}).get(stop, [])
+        return [{"route": route, "to": self.stations.get(last, [""])[0], "ts": ts}
+                for ts, route, last in calls if ts >= time.time() - 30]
 
     def _announce(self, event: str, body: dict) -> None:
         message = f"event: {event}\ndata: {json.dumps(body, ensure_ascii=False)}\n\n"

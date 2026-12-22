@@ -59,7 +59,23 @@ def routes():
     """Numele liniilor; traseul complet doar pentru tramvaie, tipărite permanent pe hartă."""
     light = {i: {k: r[k] for k in ("n", "name", "mode")} for i, r in hub.routes.items()}
     rails = [w["path"] for r in hub.routes.values() if r["mode"] == "tramvai" for w in r.get("ways", {}).values()]
-    return {"routes": light, "rails": rails}
+    tubes = [w["path"] for r in hub.routes.values() if r["mode"] == "metrou" for w in r.get("ways", {}).values()]
+    return {"routes": light, "rails": rails, "tubes": tubes}
+
+
+@app.get("/api/stops")
+def stops():
+    return [[i, *s] for i, s in hub.stations.items()]
+
+
+@app.get("/api/stop/{stop_id}")
+def stop(stop_id: str):
+    if stop_id not in hub.stations:
+        raise HTTPException(404, "Stație necunoscută")
+    name, lon, lat, kind = hub.stations[stop_id]
+    source = hub.status["metro" if kind == "metrou" else "arrivals"]
+    return {"id": stop_id, "name": name, "lon": lon, "lat": lat, "kind": kind,
+            "ok": source["ok"], "board": hub.board(stop_id)}
 
 
 @app.get("/api/route/{route_id}")

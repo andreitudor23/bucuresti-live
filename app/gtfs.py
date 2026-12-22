@@ -5,6 +5,7 @@ fișier, fiecare vehicul ar purta un număr greșit.
 """
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import json
@@ -56,6 +57,74 @@ def digest(files: dict[str, str]) -> dict:
     return {"routes": routes, "stops": stops}
 
 
+def stations(rows) -> tuple[list, dict[str, str]]:
+    """Stațiile de pe hartă și, pentru peroanele de metrou, stația de care țin."""
+    rows = list(rows)
+    parents = {r["stop_id"] for r in rows if r.get("location_type") == "1"}
+    platform = {r["stop_id"]: r["parent_station"] for r in rows if r.get("parent_station") in parents}
+    out = []
+    for r in rows:
+        kind = "metrou" if r["stop_id"] in parents else "statie"
+        ordinary = r.get("location_type") in ("", "0", None) and r["stop_id"] not in platform
+        if (kind == "metrou" or ordinary) and r.get("stop_lat") and r.get("stop_lon"):
+            out.append([r["stop_id"], r["stop_name"], round(float(r["stop_lon"]), 5),
+                        round(float(r["stop_lat"]), 5), kind])
+    return out, platform
+
+
+def seconds(clock: str) -> int:
+    """„25:10:00” e valid în GTFS: 01:10 în noaptea de după."""
+    h, m, s = clock.split(":")
+    return int(h) * 3600 + int(m) * 60 + int(s)
+
+
+def metro(trips, shapes, calendar, stop_times, metro_routes: set[str], platform: dict[str, str]) -> dict:
+    """Doar ce trebuie pentru trenuri; `stop_times` se parcurge o dată, fără să fie ținut în memorie."""
+    runs = {t["trip_id"]: t for t in trips if t["route_id"] in metro_routes}
+    calls = defaultdict(list)
+    header = next(stop_times)
+    trip, arrive, leave, stop, order = (header.index(c) for c in (
+        "trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence"))
+    for row in stop_times:
+        if row and row[trip] in runs and row[arrive]:
+            calls[row[trip]].append((int(row[order]), platform.get(row[stop], row[stop]),
+                                     seconds(row[arrive]), seconds(row[leave] or row[arrive])))
+    wanted = {t["shape_id"] for t in runs.values()}
+    lines = defaultdict(list)
+    for p in shapes:
+        if p["shape_id"] in wanted:
+            lines[p["shape_id"]].append(
+                (int(p["shape_pt_sequence"]), float(p["shape_pt_lon"]), float(p["shape_pt_lat"])))
+    days = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    return {
+        "calendar": {c["service_id"]: {"days": [c[d] == "1" for d in days],
+                                       "from": c["start_date"], "to": c["end_date"]} for c in calendar},
+        "shapes": {i: [[lon, lat] for _, lon, lat in sorted(points)] for i, points in lines.items()},
+        "trips": [{"id": i, "route": t["route_id"], "service": t["service_id"], "to": t["trip_headsign"],
+                   "shape": t["shape_id"], "calls": [list(c[1:]) for c in sorted(calls[i])]}
+                  for i, t in runs.items() if len(calls[i]) > 1],
+    }
+
+
+def unpack(archive: bytes) -> dict:
+    """Citește arhiva GTFS. Durează câteva secunde, deci rulează pe alt fir."""
+    with zipfile.ZipFile(io.BytesIO(archive)) as z:
+        files = {n: z.read(n).decode("utf-8-sig")
+                 for n in ("routes.txt", "trips.txt", "shapes.txt", "stops.txt", "calendar.txt")}
+
+        def rows(name):
+            return csv.DictReader(io.StringIO(files[name]))
+
+        result = digest(files)
+        result["stations"], platform = stations(rows("stops.txt"))
+        with z.open("stop_times.txt") as raw:
+            result["metro"] = metro(
+                rows("trips.txt"), rows("shapes.txt"), rows("calendar.txt"),
+                csv.reader(io.TextIOWrapper(raw, "utf-8-sig", newline="")),
+                {i for i, r in result["routes"].items() if r["mode"] == "metrou"}, platform)
+    return result
+
+
 async def load(http: httpx.AsyncClient, cache: Path) -> dict:
     """Citește orarul din cache; îl descarcă din nou dacă are peste o zi."""
     if cache.exists() and time.time() - cache.stat().st_mtime < MAX_AGE:
@@ -63,10 +132,7 @@ async def load(http: httpx.AsyncClient, cache: Path) -> dict:
     try:
         response = await http.get(URL, timeout=120)
         response.raise_for_status()
-        with zipfile.ZipFile(io.BytesIO(response.content)) as z:
-            files = {n: z.read(n).decode("utf-8-sig")
-                     for n in ("routes.txt", "trips.txt", "shapes.txt", "stops.txt")}
-        result = digest(files)
+        result = await asyncio.to_thread(unpack, response.content)
     except Exception:
         if cache.exists():  # un orar vechi e mai bun decât niciunul
             return json.loads(cache.read_text("utf-8"))

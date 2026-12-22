@@ -37,6 +37,10 @@ Culorile hărții sunt în `web/js/palette.js`, iar cele ale panourilor la înce
 | Strat | Sursă | Citire |
 |---|---|---|
 | Vehicule | TPBI, feed oficial GTFS Realtime | 20 s |
+| Sosiri în stații | TPBI, feed oficial Trip Updates | 30 s |
+| Metrou | calculat din orarul GTFS, fără poziții live | 10 min |
+| Avioane | adsb.lol, rază de 25 de mile marine | 30 s |
+| Vreme | Open-Meteo | 15 min |
 | Trafic, raportări | maps.mo-bi.ro | 5 min, 3 min |
 | Căldură și apă caldă | Termoenergetica, paginile publice | 10 min |
 | Aer | sensor.community | 5 min |
@@ -47,7 +51,7 @@ Culorile hărții sunt în `web/js/palette.js`, iar cele ale panourilor la înce
 
 - API-urile `maps.mo-bi.ro` nu sunt documentate. Înainte de publicare, cere acordul TPBI.
 - Numerele de înmatriculare există în feed, dar nu sunt păstrate.
-- Metroul nu are poziții live.
+- Metroul nu are poziții live: trenurile sunt calculate din orar, deci nu arată întârzierile și nici programul special de sărbători.
 - Locul unei știri e dedus din text și poate fi greșit.
 - Între două poziții raportate, vehiculele alunecă lin. Poziția exactă e cea de la ultima raportare.
 
