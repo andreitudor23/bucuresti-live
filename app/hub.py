@@ -7,6 +7,7 @@ import logging
 import random
 import ssl
 import time
+from collections import deque
 from pathlib import Path
 
 import httpx
@@ -22,6 +23,7 @@ from .sources.traffic import Traffic
 from .sources.transport import Transport
 
 log = logging.getLogger("uvicorn.error")
+TRAIL = 15  # poziții păstrate per vehicul: circa 5 minute la o citire de 20 s
 AGENT = "bucuresti-live/0.1 (proiect studentesc, rulat local)"
 
 
@@ -33,6 +35,7 @@ class Hub:
         self.status = {s.name: {"label": s.label, "credit": s.credit, "every": s.interval,
                                 "ok": None, "at": None, "error": None} for s in self.sources}
         self.routes: dict = {}
+        self.trails: dict[str, deque] = {}
         self.listeners: set[asyncio.Queue] = set()
         self.tasks: list[asyncio.Task] = []
 
@@ -73,6 +76,8 @@ class Hub:
                 payload = await source.read(self.http)
                 failures = 0
                 state.update(ok=True, at=int(time.time()), error=None)
+                if source.name == "transport":
+                    self._trace(payload["vehicles"])
                 self.payloads[source.name] = json.dumps(payload, ensure_ascii=False)
                 self.history.add(source.name, payload, source.keep_history)
                 self._announce("layer", {"name": source.name, "state": state})
@@ -84,6 +89,16 @@ class Hub:
             # O sursă căzută e întrebată tot mai rar, cel mult o dată la 15 minute.
             pause = min(source.interval * 2 ** min(failures, 5), max(900, source.interval))
             await asyncio.sleep(pause + random.uniform(0, 2))
+
+    def _trace(self, vehicles: list) -> None:
+        """Drumul recent al fiecărui vehicul, ca o pagină abia deschisă să-l arate imediat."""
+        trails = {}
+        for id_, _, _, lon, lat, _ in vehicles:
+            trail = self.trails.get(id_) or deque(maxlen=TRAIL)
+            if not trail or trail[-1] != (lon, lat):
+                trail.append((lon, lat))
+            trails[id_] = trail
+        self.trails = trails
 
     def _announce(self, event: str, body: dict) -> None:
         message = f"event: {event}\ndata: {json.dumps(body, ensure_ascii=False)}\n\n"

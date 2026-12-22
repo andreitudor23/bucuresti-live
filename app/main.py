@@ -49,6 +49,11 @@ def layer(name: str):
     return Response(hub.payloads[name], media_type="application/json", headers={"Cache-Control": "no-store"})
 
 
+@app.get("/api/trails")
+def trails():
+    return {i: list(t) for i, t in hub.trails.items() if len(t) > 1}
+
+
 @app.get("/api/routes")
 def routes():
     """Numele liniilor; traseul complet doar pentru tramvaie, tipărite permanent pe hartă."""
@@ -84,4 +89,13 @@ async def stream(request: Request):
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
-app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")
+class Fresh(StaticFiles):
+    """Browserul întreabă de fiecare dată dacă fișierul s-a schimbat: fără versiuni amestecate."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/", Fresh(directory=ROOT / "web", html=True), name="web")

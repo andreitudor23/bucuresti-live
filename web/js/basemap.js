@@ -1,8 +1,10 @@
-/* Fondul: cerneluri plate, ca pe un plan de oraș tipărit. Date OpenStreetMap prin OpenFreeMap. */
+/* Fondul: cerneluri plate, ca pe un plan de oraș, în ton de noapte. Date OpenStreetMap prin OpenFreeMap. */
 import { INK } from "./signs.js";
+import { theme } from "./palette.js";
 import { gridLines } from "./grid.js";
 
-const C = { field: "#dfead0", blocks: "#f7d863", industry: "#ecc65a", green: "#93c47d", wood: "#7fb56c", water: "#7cc0e3", shore: "#3f8fbd", street: "#ffffff", casing: "#d8a93a", building: "#eabb45" };
+const C = theme.base;
+const QUIET = theme.quiet; // cât de retrase stau semnele când vezi tot orașul
 const width = (...stops) => ["interpolate", ["exponential", 1.6], ["zoom"], ...stops];
 const road = (id, classes, casing, inner, minzoom) => {
   const base = {
@@ -27,7 +29,7 @@ const face = (file) => [
 
 export const style = {
   version: 8,
-  "font-faces": { "Sofia Sans Condensed Bold": face("sofia-sans-condensed"), "Sofia Sans Condensed Medium": face("sofia-sans-condensed") },
+  "font-faces": { "Sofia Sans Condensed Bold": face(theme.label), "Sofia Sans Condensed Medium": face(theme.label) },
   sources: {
     osm: { type: "vector", url: "https://tiles.openfreemap.org/planet" },
     grid: { type: "geojson", data: gridLines },
@@ -47,22 +49,22 @@ export const style = {
     { id: "river", type: "line", source: "osm", "source-layer": "waterway", minzoom: 10, paint: { "line-color": C.water, "line-width": width(10, 1, 14, 5) } },
     { id: "building", type: "fill", source: "osm", "source-layer": "building", minzoom: 14, paint: { "fill-color": C.building, "fill-outline-color": C.casing } },
     minorCase, midCase, mainCase, minor, mid, main,
-    { id: "train", type: "line", source: "osm", "source-layer": "transportation", filter: ["==", ["get", "class"], "rail"], paint: { "line-color": INK.ink, "line-width": width(9, 0.5, 14, 1.6), "line-opacity": 0.55 } },
-    { id: "rails", type: "line", source: "rails", layout: { "line-join": "round" }, paint: { "line-color": INK.tramvai, "line-width": width(10, 0.7, 14, 1.8), "line-opacity": 0.75 } },
-    { id: "grid", type: "line", source: "grid", paint: { "line-color": INK.ink, "line-width": 0.8, "line-opacity": 0.35 } },
+    { id: "train", type: "line", source: "osm", "source-layer": "transportation", filter: ["==", ["get", "class"], "rail"], paint: { "line-color": C.train, "line-width": width(9, 0.5, 14, 1.6), "line-opacity": 0.55 } },
+    { id: "rails", type: "line", source: "rails", layout: { "line-join": "round" }, paint: { "line-color": C.rail, "line-width": width(10, 0.7, 14, 1.8), "line-opacity": 0.75 } },
+    { id: "grid", type: "line", source: "grid", paint: { "line-color": C.grid, "line-width": 0.8, "line-opacity": 0.35 } },
     { id: "slow", type: "line", source: "traffic", filter: ["!", ["get", "closed"]], layout: { "line-cap": "butt", "line-join": "round" }, paint: { "line-color": INK.slow, "line-width": ["interpolate", ["linear"], ["zoom"], 10, ["interpolate", ["linear"], ["get", "delay"], 0, 1.4, 400, 3.4], 15, ["interpolate", ["linear"], ["get", "delay"], 0, 6, 300, 13]] } },
-    { id: "closed-back", type: "line", source: "traffic", filter: ["get", "closed"], minzoom: 11.5, paint: { "line-color": "#fff", "line-width": width(11, 3, 15, 8) } },
+    { id: "closed-back", type: "line", source: "traffic", filter: ["get", "closed"], minzoom: 11.5, paint: { "line-color": INK.paper, "line-width": width(11, 3, 15, 8) } },
     { id: "closed", type: "line", source: "traffic", filter: ["get", "closed"], paint: { "line-color": INK.ink, "line-width": width(10, 1.2, 15, 4.5), "line-dasharray": [1.4, 0.9] } },
-    { id: "route-back", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": width(10, 6, 15, 13) } },
+    { id: "route-back", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": INK.paper, "line-width": width(10, 6, 15, 13) } },
     { id: "route", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": width(10, 3, 15, 7) } },
-    { id: "mask", type: "fill", source: "mask", paint: { "fill-color": "#f4f7f8", "fill-opacity": 0.62 } },
+    { id: "mask", type: "fill", source: "mask", paint: { "fill-color": C.mask, "fill-opacity": 0.62 } },
     { id: "mask-edge", type: "line", source: "mask", paint: { "line-color": INK.ink, "line-width": 2.5 } },
-    { id: "street-name", type: "symbol", source: "osm", "source-layer": "transportation_name", minzoom: 12.5, layout: { "symbol-placement": "line", "text-field": name, "text-font": ["Sofia Sans Condensed Medium"], "text-size": ["interpolate", ["linear"], ["zoom"], 12, 11, 16, 15] }, paint: { "text-color": INK.ink, "text-halo-color": "#fff", "text-halo-width": 1.6 } },
-    { id: "water-name", type: "symbol", source: "osm", "source-layer": "water_name", minzoom: 11.5, layout: { "text-field": name, "text-font": ["Sofia Sans Condensed Medium"], "text-size": 13, "text-max-width": 7 }, paint: { "text-color": "#1b5c86", "text-halo-color": C.water, "text-halo-width": 1.2 } },
-    { id: "place", type: "symbol", source: "osm", "source-layer": "place", filter: ["in", ["get", "class"], ["literal", ["suburb", "quarter", "neighbourhood", "town", "village"]]], maxzoom: 15, layout: { "text-field": name, "text-font": ["Sofia Sans Condensed Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 10, ["match", ["get", "class"], ["town", "suburb", "quarter"], 13, 11.5], 14, 20], "text-max-width": 6, "text-padding": 8, "symbol-sort-key": ["get", "rank"] }, paint: { "text-color": INK.ink, "text-halo-color": ["match", ["get", "class"], ["town", "village"], C.field, C.blocks], "text-halo-width": 1.6 } },
-    { id: "air", type: "circle", source: "marks", filter: ["==", ["get", "sign"], "aer"], paint: { "circle-color": "#8e94ad", "circle-opacity": 0.5, "circle-stroke-color": INK.ink, "circle-stroke-width": 1, "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, ["interpolate", ["linear"], ["get", "value"], 0, 5, 75, 14], 10.5, ["interpolate", ["linear"], ["get", "value"], 0, 9, 25, 16, 75, 28]] } },
+    { id: "street-name", type: "symbol", source: "osm", "source-layer": "transportation_name", minzoom: 12.5, layout: { "symbol-placement": "line", "text-field": name, "text-font": ["Sofia Sans Condensed Medium"], "text-size": ["interpolate", ["linear"], ["zoom"], 12, 11, 16, 15] }, paint: { "text-color": C.text, "text-halo-color": C.textHalo, "text-halo-width": 1.6 } },
+    { id: "water-name", type: "symbol", source: "osm", "source-layer": "water_name", minzoom: 11.5, layout: { "text-field": name, "text-font": ["Sofia Sans Condensed Medium"], "text-size": 13, "text-max-width": 7 }, paint: { "text-color": C.waterText, "text-halo-color": C.water, "text-halo-width": 1.2 } },
+    { id: "place", type: "symbol", source: "osm", "source-layer": "place", filter: ["in", ["get", "class"], ["literal", ["suburb", "quarter", "neighbourhood", "town", "village"]]], maxzoom: 15, layout: { "text-field": name, "text-font": ["Sofia Sans Condensed Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 10, ["match", ["get", "class"], ["town", "suburb", "quarter"], 13, 11.5], 14, 20], "text-max-width": 6, "text-padding": 8, "symbol-sort-key": ["get", "rank"] }, paint: { "text-color": C.text, "text-halo-color": C.textHalo, "text-halo-width": 1.6 } },
+    { id: "air", type: "circle", source: "marks", filter: ["==", ["get", "sign"], "aer"], paint: { "circle-color": INK.air, "circle-opacity": 0.5 * QUIET, "circle-stroke-opacity": QUIET, "circle-stroke-color": INK.ink, "circle-stroke-width": 1, "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, ["interpolate", ["linear"], ["get", "value"], 0, 5, 75, 14], 10.5, ["interpolate", ["linear"], ["get", "value"], 0, 9, 25, 16, 75, 28]] } },
     { id: "air-value", type: "symbol", source: "marks", minzoom: 9.9, filter: ["==", ["get", "sign"], "aer"], layout: { "text-field": ["to-string", ["round", ["get", "value"]]], "text-font": ["Sofia Sans Condensed Bold"], "text-size": 13, "text-allow-overlap": true }, paint: { "text-color": INK.ink } },
-    { id: "signs", type: "symbol", source: "marks", filter: ["!", ["in", ["get", "sign"], ["literal", ["aer", "stire"]]]], layout: { "icon-image": ["get", "sign"], "icon-size": ["interpolate", ["linear"], ["zoom"], 9, 0.3, 10.2, 0.5, 14, 1.05], "icon-allow-overlap": true, "symbol-sort-key": ["get", "order"] } },
+    { id: "signs", type: "symbol", source: "marks", filter: ["!", ["in", ["get", "sign"], ["literal", ["aer", "stire"]]]], layout: { "icon-image": ["get", "sign"], "icon-size": ["interpolate", ["linear"], ["zoom"], 9, 0.3, 10.2, 0.5, 14, 1.05], "icon-allow-overlap": true, "symbol-sort-key": ["get", "order"] }, paint: { "icon-opacity": ["interpolate", ["linear"], ["zoom"], 11, ["case", ["==", ["get", "sign"], "accident"], 1, QUIET], 13, 1] } },
     { id: "news", type: "symbol", source: "marks", filter: ["==", ["get", "sign"], "stire"], layout: { "icon-image": "stire", "icon-size": ["interpolate", ["linear"], ["zoom"], 9, 0.7, 10.5, 1.05], "icon-allow-overlap": true, "text-field": ["to-string", ["get", "number"]], "text-font": ["Sofia Sans Condensed Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 9, 10, 10.5, 13], "text-allow-overlap": true }, paint: { "text-color": INK.ink } },
     { id: "focus", type: "circle", source: "focus", paint: { "circle-radius": 19, "circle-color": "transparent", "circle-opacity": 0, "circle-stroke-color": INK.ink, "circle-stroke-width": 3 } },
   ],

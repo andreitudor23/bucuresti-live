@@ -30,6 +30,8 @@ O sursă nouă înseamnă un fișier în `app/sources/`, o intrare în lista din
 
 Teste: `.venv\Scripts\python -m pytest`
 
+Culorile hărții sunt în `web/js/palette.js`, iar cele ale panourilor la începutul lui `web/style.css`.
+
 ## Surse
 
 | Strat | Sursă | Citire |

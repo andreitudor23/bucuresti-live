@@ -291,6 +291,8 @@ async function readAll() {
   state.sources = (await answer.json()).sources;
   await readRoutes();
   await Promise.all(Object.keys(data).map(readLayer));
+  const trails = await fetch("/api/trails").catch(() => null);
+  if (trails?.ok) fleet.seed(await trails.json());
   refresh();
   render();
 }
