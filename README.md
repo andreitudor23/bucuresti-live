@@ -1,13 +1,37 @@
-# București live
+# Bucureștiul acum
 
-Planul viu al orașului: transport public, trafic, avarii la căldură, aer, raportări din trafic și știri, pe o singură hartă.
+Hartă live a Bucureștiului. Arată unde sunt tramvaiele, troleibuzele și autobuzele, când vine următorul în stație, pe unde trec avioanele, ce puncte termice au probleme, cum e aerul și ce știri sunt din oraș.
 
-**[Deschide harta live](https://bucuresti-live.onrender.com)**. Serverul gratuit adoarme când nu are vizitatori, deci prima deschidere poate dura un minut.
+https://bucuresti-live.onrender.com
 
-## Pornire (Windows, PyCharm)
+Serverul e gratuit și se oprește când nu intră nimeni, așa că prima deschidere poate dura un minut.
 
-1. Deschide folderul `bucuresti-live` în PyCharm.
-2. În Terminalul din PyCharm:
+![Vehiculele STB pe harta orașului](web/previzualizare.png)
+
+*In English: a live map of Bucharest showing public transport, station arrivals, planes, heating outages, air quality and local news. FastAPI backend with one async collector per source, updates pushed to the browser over Server-Sent Events, MapLibre GL frontend without a build step.*
+
+## Cum funcționează
+
+Serverul citește fiecare sursă la intervalul ei, păstrează ultima stare în memorie și anunță browserele deschise când apare ceva nou. Browserul nu întreabă direct nicio sursă de date, ia doar fondul hărții de la OpenFreeMap.
+
+```
+surse publice  ->  app/sources  ->  app/hub.py  ->  /api/stream  ->  web/
+                   câte un fișier   ultima stare    SSE              MapLibre + canvas
+                   pe sursă         și istoricul
+```
+
+Dacă o sursă pică, restul merg mai departe, iar serverul o încearcă din ce în ce mai rar până își revine.
+
+Python 3.10+, FastAPI, httpx, SQLite. În browser, JavaScript simplu și MapLibre GL.
+
+## Ce a fost mai greu
+
+- Metroul nu are poziții live, deci trenurile sunt calculate din orar. Orarul are ore doar la 24 din cele 60 de stații. Restul le calculez după distanța prin tunel.
+- În același orar, aproape jumătate din cursele M4 au ora de plecare greșită, uneori cu câteva ore. Sosirile sunt bune, așa că plecarea se reface din durata obișnuită a drumului.
+- `route_id` din GTFS nu este numărul liniei. 134, de exemplu, este linia 312.
+- La nivelul întregului oraș, un autobuz se mișcă mai puțin de un pixel între două citiri. De aceea fiecare vehicul lasă în urmă drumul din ultimele cinci minute.
+
+## Rulare locală
 
 ```
 python -m venv .venv
@@ -15,55 +39,42 @@ python -m venv .venv
 .venv\Scripts\python run.py
 ```
 
-Harta se deschide la http://127.0.0.1:8000. Data viitoare e suficientă ultima comandă. Oprești cu Ctrl+C. Are nevoie de Python 3.10 sau mai nou.
+Harta se deschide la http://127.0.0.1:8000. Comenzile sunt pentru Windows. Pe Linux și macOS, în loc de `.venv\Scripts\python` scrii `.venv/bin/python`.
 
-## Cum e construit
+Testele folosesc răspunsuri reale salvate în `tests/fixtures`:
 
 ```
-app/sources/   câte un fișier pe sursă: fetch (rețea) și parse (pur, testat)
-app/gtfs.py    numele liniilor și traseele (route_id 134 este linia 312)
-app/hub.py     pornește colectorii, ține ultima stare, anunță browserele prin SSE
-app/history.py instantanee comprimate în SQLite, 14 zile (data/istoric.db)
-web/           interfața, fără pas de build: MapLibre GL și module ES
-tests/         parserele, pe răspunsuri reale din 22.12.2026
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python -m pytest
 ```
 
-O sursă nouă înseamnă un fișier în `app/sources/`, o intrare în lista din `hub.py` și un semn în `web/js/signs.js`.
+Pentru publicare pe Render există `render.yaml`. `HARTA_ISTORIC=0` oprește istoricul, iar `HARTA_FARA=traffic,reports` oprește sursele numite.
 
-Teste: `.venv\Scripts\python -m pip install -r requirements-dev.txt`, apoi `.venv\Scripts\python -m pytest`
+## Date
 
-Culorile hărții sunt în `web/js/palette.js`, iar cele ale panourilor la începutul lui `web/style.css`.
-
-## Publicare
-
-`render.yaml` descrie serverul pentru [Render](https://render.com): New > Blueprint, apoi alegi repository-ul. Setări, ca variabile de mediu:
-
-- `HARTA_ISTORIC=0` oprește salvarea istoricului.
-- `HARTA_FARA=traffic,reports` oprește surse anume; dispar și din legendă.
-
-## Surse
-
-| Strat | Sursă | Citire |
+| Ce | De unde | La cât timp |
 |---|---|---|
-| Vehicule | TPBI, feed oficial GTFS Realtime | 20 s |
-| Sosiri în stații | TPBI, feed oficial Trip Updates | 30 s |
-| Metrou | calculat din orarul GTFS, fără poziții live | 10 min |
-| Avioane | adsb.fi, cu adsb.lol ca rezervă, rază de 25 de mile marine | 60 s |
-| Vreme | Open-Meteo | 15 min |
-| Trafic, raportări | maps.mo-bi.ro | 5 min, 3 min |
-| Căldură și apă caldă | Termoenergetica, paginile publice | 10 min |
+| Vehicule | TPBI, GTFS Realtime | 20 s |
+| Sosiri în stații | TPBI, Trip Updates | 30 s |
+| Metrou | orarul GTFS | 10 min |
+| Avioane | adsb.fi, rezervă adsb.lol | 1 min |
+| Căldură și apă caldă | Termoenergetica | 10 min |
 | Aer | sensor.community | 5 min |
-| Știri | RSS B365, Buletin de București | 10 min |
-| Fond | OpenFreeMap, OpenMapTiles, OpenStreetMap | la cerere |
+| Vreme | Open-Meteo | 15 min |
+| Știri | B365, Buletin de București | 10 min |
+| Trafic și raportări | maps.mo-bi.ro | 5 min, 3 min |
+| Fondul hărții | OpenFreeMap, OpenMapTiles, OpenStreetMap | la cerere |
 
-## De știut
+Traficul și raportările sunt oprite în versiunea publică.
 
-- API-urile `maps.mo-bi.ro` nu sunt documentate. Înainte de publicare, cere acordul TPBI.
-- Numerele de înmatriculare există în feed, dar nu sunt păstrate.
-- Metroul nu are poziții live: trenurile sunt calculate din orar, deci nu arată întârzierile și nici programul special de sărbători.
+## Limite
+
+- Metroul nu arată întârzierile și nici programul special de sărbători.
 - Locul unei știri e dedus din text și poate fi greșit.
-- Între două poziții raportate, vehiculele alunecă lin. Poziția exactă e cea de la ultima raportare.
+- Numerele de înmatriculare apar în feedul TPBI, dar nu sunt păstrate.
 
-## Licențe
+Proiect independent, fără legătură cu STB, Metrorex sau TPBI.
 
-MapLibre GL JS (BSD-3), Sofia Sans (OFL). Textele sunt în `web/vendor` și `web/fonts`. Designul a urmat regulile [Impeccable](https://github.com/pbakaus/impeccable) (Apache 2.0).
+## Licență
+
+Codul este sub licența MIT. MapLibre GL JS (BSD-3) și fontul Sofia Sans (OFL) au licențele lor, în `web/vendor` și `web/fonts`. Datele aparțin surselor de mai sus.
