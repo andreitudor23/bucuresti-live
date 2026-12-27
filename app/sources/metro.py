@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import time
 from bisect import bisect_left
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -62,6 +63,27 @@ def fill_times(calls: list, marks: list[float] | None) -> list[list]:
             share = (marks[i] - marks[a]) / span if span else (i - a) / (b - a)
             out[i - known[0]][1:] = [round(leave + share * (arrive - leave))] * 2
     return out
+
+
+def mend(trips: list[list[list]]) -> int:
+    """Plecările greșite din orar. În feed, multe curse M4 pleacă cu ore înainte de sosire,
+    deși sosirile sunt regulate. Durata cea mai frecventă a aceluiași drum dă plecarea corectă."""
+    groups = defaultdict(list)
+    for calls in trips:
+        if len(calls) > 1 and calls[0][2] is not None and calls[-1][1] is not None:
+            groups[tuple(c[0] for c in calls)].append(calls)
+    mended = 0
+    for same in groups.values():
+        usual, votes = Counter(c[-1][1] - c[0][2] for c in same).most_common(1)[0]
+        if votes < 3 or usual <= 0:
+            continue
+        for calls in same:
+            if not usual / 2 <= calls[-1][1] - calls[0][2] <= usual * 1.5:
+                calls[0][1:] = [calls[-1][1] - usual] * 2
+                for call in calls[1:-1]:
+                    call[1:] = [None, None]  # se refac după distanță
+                mended += 1
+    return mended
 
 
 def course(shape: list, stops: list, calls: list) -> list[list[float]]:

@@ -17,7 +17,7 @@ from pathlib import Path
 import httpx
 
 from .geo import simplify
-from .sources.metro import along, fill_times
+from .sources.metro import along, fill_times, mend
 
 URL = "https://gtfs.tpbi.ro/regional/BUCHAREST-REGION.zip"
 MODES = {"0": "tramvai", "1": "metrou", "3": "autobuz", "11": "troleibuz"}
@@ -101,8 +101,11 @@ def metro(trips, shapes, calendar, stop_times, metro_routes: set[str], platform:
     shapes_of = {i: [[lon, lat] for _, lon, lat in sorted(points)] for i, points in lines.items()}
     marks: dict[tuple, list[float] | None] = {}  # cursele aceleiași linii opresc în aceleași stații
 
+    ordered = {i: [list(c[1:]) for c in sorted(calls[i], key=lambda c: c[0])] for i in runs}
+    mend(list(ordered.values()))
+
     def timed(trip_id: str, shape: str) -> list[list]:
-        stops = [list(c[1:]) for c in sorted(calls[trip_id], key=lambda c: c[0])]
+        stops = ordered[trip_id]
         pattern = (shape, *(c[0] for c in stops))
         if pattern not in marks:
             try:
@@ -146,7 +149,7 @@ def unpack(archive: bytes) -> dict:
     return result
 
 
-FORMAT = 3  # crește când se schimbă forma fișierului, ca un cache vechi să nu fie citit greșit
+FORMAT = 4  # crește când se schimbă forma fișierului, ca un cache vechi să nu fie citit greșit
 
 
 def cache_file(data: Path) -> Path:

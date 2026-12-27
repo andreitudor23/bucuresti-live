@@ -173,3 +173,12 @@ def test_planes_try_the_second_network_when_the_first_refuses():
     assert asyncio.run(read(answer))["count"] == 0
     with pytest.raises(ConnectionError, match="adsb.fi: 429; api.adsb.lol: 429"):
         asyncio.run(read(lambda request: httpx.Response(429)))
+
+
+def test_departures_hours_too_early_are_mended():
+    from app.sources.metro import mend
+    good = [[["A", t, t], ["B", None, None], ["C", t + 900, t + 900]] for t in (0, 540, 1080)]
+    wrong = [["A", 0, 0], ["B", None, None], ["C", 36000, 36000]]
+    assert mend([*good, wrong]) == 1
+    assert wrong[0] == ["A", 35100, 35100]
+    assert good[0][0] == ["A", 0, 0]
